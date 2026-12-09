@@ -1,0 +1,84 @@
+name: app
+
+services:
+  api:
+    # The image is built by the `web` service (same Dockerfile, same tag) so the
+    # build step never has to read the secrets file outside the project dir.
+    image: pasazoo-app:latest
+    restart: on-failure
+    working_dir: /app
+    command: ["node", "--watch", "server/index.js"]
+    env_file:
+      - ./.env.base44-defaults
+      - /run/base44/app.env
+    environment:
+      - NODE_ENV=development
+      - PORT=4000
+      - DATA_DIR=/data
+      - UPLOAD_DIR=/app/uploads
+      - BASE44_PREVIEW_MODE
+    volumes:
+      - "${BASE44_PROJECT_ROOT:-.}/server:/app/server"
+      - "pz-data:/data"
+      - "pz-uploads:/app/uploads"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    labels:
+      base44.project: "Pasazoo API"
+      base44.kind: api
+
+  web:
+    image: pasazoo-app:latest
+    build:
+      context: "${BASE44_PROJECT_ROOT:-.}"
+      dockerfile: "${BASE44_CONFIG_ROOT:-.}/Dockerfile"
+    restart: on-failure
+    working_dir: /app
+    command: ["./node_modules/.bin/vite", "--host", "0.0.0.0", "--port", "3000"]
+    environment:
+      - NODE_ENV=development
+      - API_URL=http://api:4000
+      - BASE44_PREVIEW_MODE
+      - BASE44_PUBLIC_HOST_SUFFIX
+      - BASE44_SANDBOX_HOST_DOMAIN
+      - __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS
+    ports:
+      - "3000:3000"
+    volumes:
+      - "${BASE44_PROJECT_ROOT:-.}/src:/app/src"
+      - "${BASE44_PROJECT_ROOT:-.}/public:/app/public"
+      - "${BASE44_PROJECT_ROOT:-.}/index.html:/app/index.html"
+      - "${BASE44_PROJECT_ROOT:-.}/vite.config.js:/app/vite.config.js"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 30s
+    labels:
+      base44.project: "Pasazoo Website"
+      base44.kind: web
+      base44.port: "3000"
+
+volumes:
+  pz-data:
+  pz-uploads:
